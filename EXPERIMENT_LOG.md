@@ -50,7 +50,37 @@ If they pass → testnet for real order mechanics, then the mainnet ACK gate.
   right now. This is expected — it's why we paper trade.
 - **Status:** 🟡 PAPER — collecting trades. No conclusions possible or drawn.
 
-### Entry template (for future updates)
+#### 2026-11-12 — Week 2 review (catch-up: the scheduled Mon Nov 9 run did not execute)
+
+- **Paper status:** 1 closed trade total (unchanged since Day 0); 243 decisions
+  logged across 4x-daily batches; equity flat at $0.9977 (-0.23% from fees on
+  the single round trip).
+- **The quiet-streak problem, stated honestly:** 17 days, 1 trade. The entry
+  rules (fresh EMA cross + RSI + volume spike, all at once) have fired once in
+  a choppy, drifting market. No conclusion is possible at n=1, and the sample
+  is growing at ~0.05 trades/day -- far too slow to ever reach the
+  pre-registered 100-trade bar. This is now the PRIMARY project risk.
+- **3-engine head-to-head (walk-forward + 20-bar embargo):** breakout won on
+  all three coins this week (BTC -1.871%/trade over 12, ETH -1.871% over 9,
+  SOL -1.871% over 11 validation trades). Trend engine did not produce
+  qualifying validation runs. Every engine remains NEGATIVE after costs.
+- **Criteria verdict (pre-registered, unchanged):**
+  1. trades >= 100: FAIL (1/100)
+  2. expectancy > 0 after fees: FAIL (-0.0020/trade, n=1)
+  3. profit factor > 1.2: FAIL (n/a, no wins)
+  4. max drawdown < 50%: PASS (0.23% -- trivially, nothing happened)
+  5. multi-regime coverage: FAIL (one flat regime, one trade)
+  6. all tried parameter sets counted: PASS (learn_history.jsonl, 3 engines)
+- **Also missing:** the scheduled Nov 2 READINESS_REPORT did not execute
+  (run skipped/missed). Logged here rather than silently ignored.
+- **Next action:** the entry rules are too strict for the current regime.
+  Proposal for next week (human approval required): let the learner also
+  search a wider entry band (e.g. vol_ratio_min 1.0-1.1, rsi_max 75-80 for
+  trend) -- changes must still win on VALIDATION data before config changes.
+  Ladder: no advancement.
+
+
+## Entry template (for future updates)
 
 ```
 ### YYYY-MM-DD — Day N: <headline>
