@@ -80,6 +80,38 @@ If they pass → testnet for real order mechanics, then the mainnet ACK gate.
   Ladder: no advancement.
 
 
+### 2026-11-27 — Weeks 3-4 review (catch-up: Mon Nov 16 AND Mon Nov 23 runs did not execute)
+
+- **Missed runs logged, not hidden:** two scheduled weekly reviews did not
+  execute (machine off/asleep at the 06:00 slots). This consolidated entry
+  covers both weeks.
+- **Paper status:** 1 closed trade total (unchanged); 370 decisions logged;
+  equity flat $0.9977. Quiet streak now ~32 days, 1 trade. At this rate the
+  pre-registered 100-trade bar is unreachable without rule changes.
+- **3-engine head-to-head (walk-forward + embargo), weeks 3-4 combined:**
+  meanrev won BTC (-1.871%/trade, RSI buy<25) and SOL (-1.661%, RSI buy<30);
+  breakout won ETH (-1.871%, Donchian 15/8). Leaderboard across all weeks:
+  every engine, every week, NEGATIVE after costs. The engines are
+  consistently losing ~1.7-1.9%/trade when they do trade -- the entry band
+  widening proposal (2026-11-12) remains the only lever pending approval,
+  and even it cannot fix a negative expectation by itself.
+- **One operational blip:** a DNS resolution failure dropped one cycle in
+  the Nov 27 batch (loop retried cleanly; no trades lost).
+- **Criteria verdict (pre-registered, unchanged):**
+  1. trades >= 100: FAIL (1/100)
+  2. expectancy > 0 after fees: FAIL (-0.0020/trade, n=1)
+  3. profit factor > 1.2: FAIL (n/a)
+  4. max drawdown < 50%: PASS (0.23%, trivially)
+  5. multi-regime coverage: FAIL (still one flat regime, still one trade)
+  6. all tried parameter sets counted: PASS (learn_history.jsonl)
+- **Next action:** decision point for the human -- (a) approve the entry-band
+  widening and accept the curve-fit risk it carries, (b) accept that this
+  strategy/venue/market-phase combination has no tradeable edge and pause
+  the experiment until market conditions change, or (c) keep collecting at
+  the current glacial rate. Doing nothing forever is also a choice, now
+  recorded. Ladder: no advancement.
+
+
 ## Entry template (for future updates)
 
 ```

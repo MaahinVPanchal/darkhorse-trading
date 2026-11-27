@@ -16,3 +16,12 @@
 {"date": "2026-11-11", "coin": "SOL", "engine": "breakout", "val_expectancy": -1.871436014665924, "val_trades": 11}
 {"date": "2026-11-11", "coin": "SOL", "engine": "breakout", "val_expectancy": -1.871436014665924, "val_trades": 11}
 {"date": "2026-11-11", "coin": "SOL", "engine": "breakout", "val_expectancy": -1.871436014665924, "val_trades": 11}
+{"date": "2026-11-27", "coin": "BTC", "engine": "meanrev", "val_expectancy": -1.8714360146659292, "val_trades": 9}
+{"date": "2026-11-27", "coin": "BTC", "engine": "meanrev", "val_expectancy": -1.8714360146659292, "val_trades": 9}
+{"date": "2026-11-27", "coin": "BTC", "engine": "meanrev", "val_expectancy": -1.8714360146659292, "val_trades": 9}
+{"date": "2026-11-27", "coin": "ETH", "engine": "breakout", "val_expectancy": -1.871436014665921, "val_trades": 9}
+{"date": "2026-11-27", "coin": "ETH", "engine": "breakout", "val_expectancy": -1.871436014665921, "val_trades": 9}
+{"date": "2026-11-27", "coin": "ETH", "engine": "breakout", "val_expectancy": -1.871436014665921, "val_trades": 9}
+{"date": "2026-11-27", "coin": "SOL", "engine": "meanrev", "val_expectancy": -1.6612502659561201, "val_trades": 8}
+{"date": "2026-11-27", "coin": "SOL", "engine": "meanrev", "val_expectancy": -1.6612502659561201, "val_trades": 8}
+{"date": "2026-11-27", "coin": "SOL", "engine": "meanrev", "val_expectancy": -1.6612502659561201, "val_trades": 8}
