@@ -83,8 +83,10 @@ def run_cycle(journal, broker, cfg, use_analyst=True, verbose=True):
                     continue
             equity = broker.equity(prices)
             notional = equity * cfg["risk"]["position_pct_per_trade"] / 100.0
-            allowed, reasons = risk.check(notional, equity, journal, cfg,
-                                          is_paper=True, coin=coin)
+            allowed, reasons = risk.check(
+                notional, equity, journal, cfg,
+                is_paper=not getattr(broker, "requires_hyperliquid_minimum", False),
+                coin=coin, prices=prices)
             if not allowed:
                 journal.record_decision(coin, "skip", "; ".join(reasons), price, note)
                 continue

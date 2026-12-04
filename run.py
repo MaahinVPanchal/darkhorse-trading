@@ -11,7 +11,9 @@
 
 import argparse
 import json
+import math
 import os
+import re
 import sys
 
 import requests
@@ -28,6 +30,17 @@ MAINNET_URL = "https://api.hyperliquid.xyz"
 def load_cfg():
     with open("config.json", encoding="utf-8") as fh:
         return json.load(fh)
+
+
+def venue_journal(venue, address=None):
+    if venue == "mainnet":
+        from darkhorse.mainnet_broker import mainnet_account_address
+        return Journal(f"darkhorse-mainnet-{address or mainnet_account_address()}.db")
+    if venue == "testnet":
+        return Journal("darkhorse-hyperliquid-testnet.db")
+    if venue == "binance-testnet":
+        return Journal("darkhorse-binance-testnet.db")
+    return Journal()
 
 
 def cmd_paper(cfg, args):
@@ -107,7 +120,7 @@ def cmd_report(cfg, args):
 
 
 def cmd_resume(cfg, args):
-    journal = Journal()
+    journal = venue_journal(args.venue)
     if guards.is_halted(journal):
         print(f"halt reason was: {journal.get_state('halt_reason')}")
         guards.resume(journal)
@@ -137,11 +150,15 @@ def cmd_live(cfg, args):
     if not ready:
         print("\nGATES NOT PASSED -- live trading refused. Paper keeps running.")
         sys.exit(1)
-    print("\nAll gates passed. Starting MAINNET trading with REAL money.")
-    print("Perps can liquidate the entire account.\n")
     try:
         from darkhorse.mainnet_broker import MainnetBroker
+        journal.conn.close()
+        journal = venue_journal("mainnet")
         broker = MainnetBroker(journal, cfg)
+        broker.verify_positions()
+        account = broker.equity()
+        if not math.isfinite(account) or account <= 0:
+            raise RuntimeError("The configured mainnet account has no usable perp equity")
     except ImportError:
         print("hyperliquid-python-sdk missing: pip install hyperliquid-python-sdk")
         sys.exit(1)
@@ -151,9 +168,9 @@ def cmd_live(cfg, args):
     except Exception as e:
         print(f"Could not reach mainnet: {e.__class__.__name__}: {e}")
         sys.exit(1)
-    account = broker.equity()
     cfg["paper"]["start_balance_usd"] = max(
         2 * cfg["halt"]["equity_floor_usd"], account)
+    print("\nStarting MAINNET trading with REAL money.")
     print(f"wallet: {broker.address} | account value: ${account:.2f} (REAL)")
     try:
         loop.run(journal, broker, cfg,
@@ -210,18 +227,30 @@ def cmd_audit(cfg, args):
 
 def cmd_panic(cfg, args):
     """Kill switch: flatten everything NOW, latch the halt."""
-    journal = Journal()
-    prices = market.all_mids()
-    broker = None
-    if cfg.get("testnet", {}).get("enabled") and os.environ.get("DARKHORSE_TESTNET_KEY"):
-        try:
+    venue = args.venue
+    if venue is None:
+        if cfg.get("live", {}).get("enabled"):
+            sys.exit("Choose the account explicitly with panic --venue mainnet or --venue paper.")
+        venue = "testnet" if cfg.get("testnet", {}).get("enabled") else "paper"
+    journal = venue_journal(venue)
+    guards.halt(journal, "manual kill switch (panic)")
+    try:
+        if venue == "mainnet":
+            from darkhorse.mainnet_broker import MainnetBroker
+            MainnetBroker(journal, cfg, emergency=True).emergency_flatten()
+            print("Mainnet confirmed flat with no open orders. Halt latched.")
+            return
+        if venue == "testnet":
             from darkhorse.testnet_broker import TestnetBroker
             broker = TestnetBroker(journal, cfg)
-        except Exception as e:
-            print(f"testnet broker unavailable ({e.__class__.__name__}) -- "
-                  f"REAL positions may need MANUAL closing!")
-    if broker is None:
-        broker = PaperBroker(journal, cfg)
+        elif venue == "binance-testnet":
+            from darkhorse.binance_broker import BinanceSpotBroker
+            broker = BinanceSpotBroker(journal, cfg)
+        else:
+            broker = PaperBroker(journal, cfg)
+        prices = market.all_mids()
+    except Exception as exc:
+        sys.exit(f"Panic halt latched for {venue}, but flattening is unconfirmed: {exc}")
     closed = []
     for p in journal.all_positions():
         price = prices.get(p["coin"], p["avg_price"])
@@ -233,10 +262,10 @@ def cmd_panic(cfg, args):
             continue
         if fill:
             closed.append(fill)
-    guards.halt(journal, "manual kill switch (panic)")
-    notify.send("PANIC: positions closed, halt latched. resume.bat to re-enable.")
-    print(f"closed {len(closed)} position(s); halt latched. "
-          f"resume.bat to re-enable.")
+    if journal.all_positions():
+        sys.exit(f"Panic halt latched for {venue}, but journal positions remain.")
+    notify.send(f"PANIC ({venue}): journal positions closed, halt latched.")
+    print(f"{venue}: closed {len(closed)} journal position(s). Halt latched.")
 
 
 def cmd_analyst_test(cfg, args):
@@ -270,7 +299,7 @@ def cmd_testnet(cfg, args):
     if not SDK_AVAILABLE:
         print("hyperliquid-python-sdk is not installed: pip install hyperliquid-python-sdk")
         sys.exit(1)
-    journal = Journal()
+    journal = venue_journal("testnet")
     try:
         broker = TestnetBroker(journal, cfg)  # raises with setup help if key missing
     except RuntimeError as e:
@@ -363,7 +392,7 @@ def cmd_account(cfg, args):
 
 def cmd_reconcile(cfg, args):
     """NautilusTrader-style reconciliation: journal vs venue, READ-ONLY."""
-    address = args.address
+    address = args.address or os.environ.get("DARKHORSE_TESTNET_ACCOUNT_ADDRESS")
     key = os.environ.get("DARKHORSE_TESTNET_KEY")
     if not address and key:
         try:
@@ -371,16 +400,14 @@ def cmd_reconcile(cfg, args):
             address = Account.from_key(key).address
         except Exception:
             pass
-    if not address:
+    if not address or not re.fullmatch(r"0[xX][0-9a-fA-F]{40}", address):
         print("Usage: python run.py reconcile --address 0x...")
         sys.exit(1)
-    journal = Journal()
-    jpos = {}
-    for p in journal.all_positions():
-        jpos[p["coin"]] = jpos.get(p["coin"], 0.0) + p["qty"]
-
     any_venue = False
     for label, base in (("TESTNET", TESTNET_URL), ("MAINNET", MAINNET_URL)):
+        journal = venue_journal(label.lower(), address.lower())
+        jpos = {p["coin"]: p["qty"] for p in journal.all_positions()}
+        journal.conn.close()
         try:
             r = requests.post(f"{base}/info", json={
                 "type": "clearinghouseState", "user": address, "dex": ""},
@@ -417,13 +444,9 @@ def cmd_reconcile(cfg, args):
             ok = ok and match
             tag = "PASS" if match else "MISMATCH"
             print(f"  {coin:<6} journal {j:+.6f} | venue {x:+.6f}  [{tag}]")
-        if jpos and not xpos and label == "MAINNET":
-            print("  (expected: paper positions never exist on the exchange)")
         print(f"  reconciliation: {'PASS' if ok else 'MISMATCH -- investigate'}")
     if not any_venue:
         print("\nNo venue reachable -- reconciliation impossible right now.")
-    print("\nNote: paper-journal positions are simulated by design; use this "
-          "command against TESTNET once the API key is connected.")
 
 
 def cmd_notify_test(cfg, args):
@@ -445,7 +468,7 @@ def cmd_binance_testnet(cfg, args):
         print("       4) set venues.binance_testnet.enabled=true, then rerun")
         sys.exit(1)
     from darkhorse.binance_broker import BinanceSpotBroker
-    journal = Journal()
+    journal = venue_journal("binance-testnet")
     try:
         broker = BinanceSpotBroker(journal, cfg)
     except RuntimeError as e:
@@ -520,6 +543,8 @@ def main():
     sp = sub.add_parser("learn", help="walk-forward parameter search -> proposals")
 
     sp = sub.add_parser("resume", help="re-enable trading after a floor halt")
+    sp.add_argument("--venue", choices=("paper", "testnet", "binance-testnet", "mainnet"),
+                    default="paper")
 
     sp = sub.add_parser("live", help="real money -- triple-gated, refuses early")
     sp.add_argument("--once", action="store_true", help="run a single cycle")
@@ -559,6 +584,7 @@ def main():
     sp = sub.add_parser("audit", help="scan git history for leaked secrets")
 
     sp = sub.add_parser("panic", help="kill switch: flatten all + latch halt")
+    sp.add_argument("--venue", choices=("paper", "testnet", "binance-testnet", "mainnet"))
 
     args = ap.parse_args()
     cfg = load_cfg()

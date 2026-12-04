@@ -20,17 +20,18 @@ try:
     from eth_account import Account
     from hyperliquid.exchange import Exchange
     from hyperliquid.info import Info
-    from hyperliquid.utils import constants
     SDK_AVAILABLE = True
 except ImportError:
     SDK_AVAILABLE = False
 
-TESTNET_URL = constants.TESTNET_API_URL  # https://api.hyperliquid-testnet.xyz
+from .utils_urls import TESTNET_URL
 
 
 class TestnetBroker:
     """Same interface as PaperBroker, but orders are signed and real
     (on testnet). Account equity comes from the exchange, not simulation."""
+
+    requires_hyperliquid_minimum = True
 
     def __init__(self, journal, cfg):
         if not SDK_AVAILABLE:
@@ -45,9 +46,10 @@ class TestnetBroker:
         self.j = journal
         self.cfg = cfg
         self.wallet = Account.from_key(key)
-        self.address = self.wallet.address
-        self.info = Info(TESTNET_URL, skip_ws=True)
-        self.exchange = Exchange(self.wallet, TESTNET_URL)
+        self.address = os.environ.get("DARKHORSE_TESTNET_ACCOUNT_ADDRESS") or self.wallet.address
+        self.info = Info(TESTNET_URL, skip_ws=True, timeout=15)
+        self.exchange = Exchange(self.wallet, TESTNET_URL,
+                                 account_address=self.address, timeout=15)
         meta = self.info.meta()
         self.sz_decimals = {u["name"]: u["szDecimals"] for u in meta["universe"]}
         self.slippage = cfg.get("testnet", {}).get("slippage", 0.05)
@@ -117,14 +119,12 @@ class TestnetBroker:
         pos = self.j.get_position(coin)
         if not pos:
             return None
-        resp = self.exchange.market_close(coin, None, None, self.slippage)
+        resp = self.exchange.market_close(coin, pos["qty"], None, self.slippage)
         fill_px, fill_sz = self._parse_fill(resp, coin, "sell", kind, reason)
         if fill_px is None:
             raise RuntimeError(f"{coin} exit did not fill: {resp}")
         pnl = fill_sz * (fill_px - pos["avg_price"])
-        self.j.record_fill(coin, "sell", fill_sz, fill_px, fill_sz * fill_px,
-                           0.0, pnl, kind, reason)
-        self.j.close_position(coin)
+        self.j.record_exit_fill(coin, fill_sz, fill_px, 0.0, pnl, kind, reason)
         return {"coin": coin, "action": kind.upper(), "qty": fill_sz,
                 "price": fill_px, "fee": 0.0, "pnl": pnl, "reason": reason}
 

@@ -76,11 +76,26 @@ class Journal:
 
     # -- fills -------------------------------------------------------------
     def record_fill(self, coin, side, qty, price, notional, fee, pnl, kind, reason):
+        with self.conn:
+            self._insert_fill(coin, side, qty, price, notional, fee, pnl, kind, reason)
+
+    def _insert_fill(self, coin, side, qty, price, notional, fee, pnl, kind, reason):
         self.conn.execute(
             "INSERT INTO fills (ts, coin, side, qty, price, notional, fee, pnl, kind, reason) "
             "VALUES (?,?,?,?,?,?,?,?,?,?)",
             (now_iso(), coin, side, qty, price, notional, fee, pnl, kind, reason))
-        self.conn.commit()
+
+    def record_exit_fill(self, coin, qty, price, fee, pnl, kind, reason):
+        with self.conn:
+            position = self.get_position(coin)
+            if position is None or qty <= 0 or qty > position["qty"] + 1e-12:
+                raise ValueError(f"Unexpected exit fill quantity for {coin}: {qty}")
+            self._insert_fill(coin, "sell", qty, price, qty * price, fee, pnl, kind, reason)
+            remaining = position["qty"] - qty
+            if remaining <= 1e-12:
+                self.conn.execute("DELETE FROM positions WHERE coin=?", (coin,))
+            else:
+                self.conn.execute("UPDATE positions SET qty=? WHERE coin=?", (remaining, coin))
 
     # -- positions ---------------------------------------------------------
     def get_position(self, coin):
@@ -121,6 +136,16 @@ class Journal:
         row = self.conn.execute(
             "SELECT * FROM equity ORDER BY id DESC LIMIT 1").fetchone()
         return dict(row) if row else None
+
+    def opening_equity_today(self):
+        row = self.conn.execute(
+            "SELECT total FROM equity WHERE ts < ? ORDER BY id DESC LIMIT 1",
+            (today_utc(),)).fetchone()
+        if row is None:
+            row = self.conn.execute(
+                "SELECT total FROM equity WHERE ts >= ? ORDER BY id ASC LIMIT 1",
+                (today_utc(),)).fetchone()
+        return row["total"] if row else None
 
     def equity_history(self):
         return [dict(r) for r in self.conn.execute(
@@ -197,7 +222,16 @@ class Journal:
 
     def trade_stats(self):
         rows = self.conn.execute(
-            "SELECT coin, pnl FROM fills WHERE side='sell' AND pnl IS NOT NULL").fetchall()
+            """
+            SELECT exit.coin, exit.pnl - COALESCE((
+                SELECT CASE WHEN entry.kind = 'entry' THEN entry.fee ELSE 0 END
+                FROM fills AS entry
+                WHERE entry.coin = exit.coin AND entry.side = 'buy' AND entry.id < exit.id
+                ORDER BY entry.id DESC LIMIT 1
+            ), 0) AS pnl
+            FROM fills AS exit
+            WHERE exit.side = 'sell' AND exit.pnl IS NOT NULL
+            """).fetchall()
         trades = [(r["coin"], r["pnl"]) for r in rows]
         n = len(trades)
         wins = sum(1 for _, p in trades if p > 0)

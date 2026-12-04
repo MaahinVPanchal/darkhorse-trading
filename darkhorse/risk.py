@@ -12,7 +12,7 @@ def _minutes_since(ts):
     return (datetime.now(timezone.utc) - t).total_seconds() / 60.0
 
 
-def check(entry_notional, equity, journal, cfg, is_paper=True, coin=None):
+def check(entry_notional, equity, journal, cfg, is_paper=True, coin=None, prices=None):
     """Return (allowed, reasons). is_paper skips exchange-minimum checks since
     simulated fills have no venue constraints."""
     limits = cfg["risk"]
@@ -35,12 +35,11 @@ def check(entry_notional, equity, journal, cfg, is_paper=True, coin=None):
                     f"cooldown: stop-loss on {coin} was {mins:.0f} min ago "
                     f"(waiting {cooldown})")
 
-    stats = journal.trade_stats()
-    start = cfg["paper"]["start_balance_usd"]
-    day_drawdown_pct = -stats["total_pnl"] / start * 100 if start else 0.0
+    start = journal.opening_equity_today()
+    day_drawdown_pct = (start - equity) / start * 100 if start and start > 0 else 0.0
     if day_drawdown_pct >= limits["daily_loss_limit_pct"]:
         reasons.append(
-            f"cumulative loss {day_drawdown_pct:.1f}% hit the "
+            f"daily equity loss {day_drawdown_pct:.1f}% hit the "
             f"{limits['daily_loss_limit_pct']}% loss limit")
 
     max_notional = equity * limits["max_position_pct_of_equity"] / 100.0
@@ -48,5 +47,12 @@ def check(entry_notional, equity, journal, cfg, is_paper=True, coin=None):
         reasons.append(
             f"notional ${entry_notional:.2f} exceeds "
             f"{limits['max_position_pct_of_equity']}% of equity ${equity:.2f}")
+
+    marks = prices or {}
+    gross = sum(abs(pos["qty"]) * marks.get(pos["coin"], pos["avg_price"])
+                for pos in journal.all_positions())
+    gross_limit = equity * limits.get("max_gross_exposure_pct_of_equity", 100) / 100
+    if gross + entry_notional > gross_limit:
+        reasons.append(f"gross exposure would exceed ${gross_limit:.2f}")
 
     return (not reasons), reasons

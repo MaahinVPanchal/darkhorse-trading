@@ -193,6 +193,26 @@ to rules-only.
   otherwise. Weeks of positive paper expectancy and India tax/legal clearance
   come first. Perps have a ~$10 minimum order size.
 
+Mainnet uses `HYPERLIQUID_MAINNET_ACCOUNT_ADDRESS` for the funded account’s
+public address and `HYPERLIQUID_MAINNET_KEY` for its trading agent key.
+For a testnet agent key, set `DARKHORSE_TESTNET_ACCOUNT_ADDRESS` to the public
+address of the account that approved it.
+
+Paper and testnets now use separate journals. Mainnet uses a journal per
+funded address. Existing data stays in its original file. If an older bot
+traded on an exchange, check positions and open orders at that venue before
+starting a new session.
+
+`python run.py panic --venue mainnet` latches the account halt and attempts to
+flatten all positions and cancel open orders on the configured mainnet account.
+Use a dedicated trading account. If the command cannot confirm the account is
+flat, check the venue directly. After an emergency close, reconcile the local
+journal with the exchange before resuming.
+
+Keep live trading disabled during development. The current exits depend on
+the bot staying online. Exchange-hosted protection and recovery after an
+interrupted order still need end-to-end testnet verification.
+
 ## 🧠 How it learns (honestly)
 
 An LLM cannot rewrite its own weights from trading. So the loop is real

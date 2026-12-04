@@ -75,7 +75,7 @@ def _backtest(candles, ind, tp_pct, sl_pct, fee_bps, slip_bps):
     pos = None
     for i in range(1, len(candles)):
         if pos is not None:
-            _, stop, target = pos
+            entry_price, stop, target = pos
             exit_price = None
             if candles[i]["low"] <= stop:        # pessimistic: stop first
                 exit_price = stop
@@ -89,7 +89,7 @@ def _backtest(candles, ind, tp_pct, sl_pct, fee_bps, slip_bps):
             elif engine == "breakout" and i >= p2 and                     closes[i] < min(lows[i - p2:i]):
                 exit_price = closes[i]
             if exit_price is not None:
-                entry_eff = pos[2] * (1 + slip_bps / 1e4)
+                entry_eff = entry_price * (1 + slip_bps / 1e4)
                 exit_eff = exit_price * (1 - slip_bps / 1e4)
                 gross = (exit_eff / entry_eff - 1) * 100
                 trades.append(gross - (fee_bps * 2) / 1e4 * 100)
@@ -100,18 +100,18 @@ def _backtest(candles, ind, tp_pct, sl_pct, fee_bps, slip_bps):
                 and ef[i] > es[i] and ef[i - 1] <= es[i - 1]
                 and r[i] is not None and r[i] < rsi_max
                 and vr[i] >= vol_ratio_min):
-            pos = (i, closes[i] * (1 - sl_pct / 100),
+            pos = (closes[i], closes[i] * (1 - sl_pct / 100),
                    closes[i] * (1 + tp_pct / 100))
         elif engine == "meanrev" and (
                 r[i] is not None and r[i - 1] is not None
                 and r[i - 1] >= p1 and r[i] < p1
                 and vr[i] >= vol_ratio_min):
-            pos = (i, closes[i] * (1 - sl_pct / 100),
+            pos = (closes[i], closes[i] * (1 - sl_pct / 100),
                    closes[i] * (1 + tp_pct / 100))
         elif engine == "breakout" and i > p1 and (
                 closes[i] > max(highs[i - p1:i])
                 and closes[i - 1] <= max(highs[i - 1 - p1:i - 1])):
-            pos = (i, closes[i] * (1 - sl_pct / 100),
+            pos = (closes[i], closes[i] * (1 - sl_pct / 100),
                    closes[i] * (1 + tp_pct / 100))
     return trades
 
@@ -136,7 +136,7 @@ def run(cfg, out_path="learned_proposals.json"):
     engines = learn.get("engines", ["trend"])
     proposals = []
     for coin in cfg["symbols"]:
-        candles = market.candles(coin, cfg["timeframe"], learn["lookback_bars"])
+        candles = market.candles(coin, cfg["timeframe"], learn["lookback_bars"])[:-1]
         if len(candles) < 300:
             print(f"  {coin}: only {len(candles)} candles, skipping")
             continue
@@ -157,12 +157,18 @@ def run(cfg, out_path="learned_proposals.json"):
             for p1, p2 in param_grids.get(engine, []):
                 ind = _precompute(candles, engine, p1, p2,
                                   st["rsi_max"], st["vol_ratio_min"])
+                validation_start = cut + embargo
+                validation_ind = {
+                    key: value[validation_start:] if isinstance(value, list) else value
+                    for key, value in ind.items()
+                }
                 for tp in learn["tp_options"]:
                     for sl in learn["sl_options"]:
                         train = _stats(_backtest(
                             candles[:cut], ind, tp, sl, fee_bps, slip_bps))
                         valid = _stats(_backtest(
-                            candles[cut + embargo:], ind, tp, sl, fee_bps, slip_bps))
+                            candles[validation_start:], validation_ind,
+                            tp, sl, fee_bps, slip_bps))
                         if valid["trades"] < learn["min_trades_validate"]:
                             continue
                         row = {

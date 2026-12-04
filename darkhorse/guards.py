@@ -44,22 +44,25 @@ def enforce(journal, broker, cfg, prices):
     equity = broker.equity(prices)
 
     if equity <= floor:
-        flattened = []
-        for pos in journal.all_positions():
-            fill = broker.close_position(
-                pos["coin"], prices.get(pos["coin"], pos["avg_price"]),
-                "floor-exit", f"equity ${equity:.4f} <= floor ${floor:.4f}")
-            if fill:
-                flattened.append(fill["coin"])
         if not is_halted(journal):
             reason = (f"equity ${equity:.4f} touched floor ${floor:.2f} "
-                      f"({floor_desc}); trading halted, positions closed: "
-                      f"{flattened or 'none open'}")
+                      f"({floor_desc})")
             halt(journal, reason)
             journal.record_decision("account", "halt", reason, equity)
-        return True, floor, reason if journal.get_state("halt_reason") else "halted"
 
     if is_halted(journal):
-        return True, floor, journal.get_state("halt_reason") or "halted"
+        reason = journal.get_state("halt_reason") or "halted"
+        failures = []
+        for pos in journal.all_positions():
+            coin = pos["coin"]
+            try:
+                broker.close_position(
+                    coin, prices.get(coin, pos["avg_price"]), "floor-exit", reason)
+            except Exception as exc:
+                journal.record_event(coin, "halt_close_failed", str(exc))
+                failures.append(coin)
+        if failures:
+            reason += f". Close failed for {', '.join(failures)}"
+        return True, floor, reason
 
     return False, floor, None
